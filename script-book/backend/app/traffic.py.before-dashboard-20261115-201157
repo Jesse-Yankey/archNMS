@@ -1,0 +1,124 @@
+"""Read-only PostgreSQL flow accounting access for ARCH Traffic Analysis."""
+
+import os
+from pathlib import Path
+
+import psycopg2
+from psycopg2.extras import RealDictCursor
+
+
+PG_HOST = os.environ.get("ARCH_TRAFFIC_PGHOST", "127.0.0.1")
+PG_PORT = int(os.environ.get("ARCH_TRAFFIC_PGPORT", "5432"))
+PG_DATABASE = os.environ.get("ARCH_TRAFFIC_PGDATABASE", "arch_flows")
+PG_USER = os.environ.get("ARCH_TRAFFIC_PGUSER", "arch_flow_app")
+PG_PASSFILE = os.environ.get(
+    "ARCH_TRAFFIC_PGPASS",
+    "/home/netadmin/.config/arch/traffic.pgpass"
+)
+
+CONNECT_TIMEOUT = 5
+
+
+def connect():
+    """Open a read-only connection to the flow database."""
+    if not Path(PG_PASSFILE).is_file():
+        raise RuntimeError("ARCH traffic database credential file is missing.")
+
+    return psycopg2.connect(
+        host=PG_HOST,
+        port=PG_PORT,
+        dbname=PG_DATABASE,
+        user=PG_USER,
+        passfile=PG_PASSFILE,
+        connect_timeout=CONNECT_TIMEOUT,
+        application_name="ARCH-Traffic-API",
+        options="-c default_transaction_read_only=on"
+    )
+
+
+def database_status():
+    """Return flow database connectivity and actual record availability."""
+    conn = connect()
+
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT
+                    current_database() AS database,
+                    current_user AS database_user,
+                    current_setting('transaction_read_only') AS read_only,
+                    COUNT(*) AS records,
+                    COALESCE(SUM(bytes), 0) AS total_bytes,
+                    COALESCE(SUM(packets), 0) AS total_packets,
+                    COALESCE(SUM(flows), 0) AS total_flows,
+                    MAX(stamp_inserted) AS latest_record
+                FROM flow.acct_v9
+            """)
+            row = dict(cur.fetchone())
+
+        return {
+            "connected": True,
+            "database": row["database"],
+            "database_user": row["database_user"],
+            "read_only": row["read_only"] == "on",
+            "records": int(row["records"]),
+            "total_bytes": int(row["total_bytes"]),
+            "total_packets": int(row["total_packets"]),
+            "total_flows": int(row["total_flows"]),
+            "latest_record": (
+                row["latest_record"].isoformat()
+                if row["latest_record"] else None
+            )
+        }
+    finally:
+        conn.close()
+
+
+def traffic_summary(hours=24):
+    """Return actual flow totals for the requested time window."""
+    conn = connect()
+
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT
+                    COUNT(*) AS records,
+                    COALESCE(SUM(bytes), 0) AS total_bytes,
+                    COALESCE(SUM(packets), 0) AS total_packets,
+                    COALESCE(SUM(flows), 0) AS total_flows,
+                    COUNT(DISTINCT ip_src) AS unique_sources,
+                    COUNT(DISTINCT ip_dst) AS unique_destinations,
+                    MIN(stamp_inserted) AS first_record,
+                    MAX(stamp_inserted) AS latest_record
+                FROM flow.acct_v9
+                WHERE stamp_inserted >= NOW() - (%s * INTERVAL '1 hour')
+                  AND stamp_inserted <= NOW()
+            """, (hours,))
+
+            row = dict(cur.fetchone())
+
+        return {
+            "period_hours": hours,
+            "records": int(row["records"]),
+            "total_bytes": int(row["total_bytes"]),
+            "total_packets": int(row["total_packets"]),
+            "total_flows": int(row["total_flows"]),
+            "unique_sources": int(row["unique_sources"]),
+            "unique_destinations": int(row["unique_destinations"]),
+            "first_record": (
+                row["first_record"].isoformat()
+                if row["first_record"] else None
+            ),
+            "latest_record": (
+                row["latest_record"].isoformat()
+                if row["latest_record"] else None
+            ),
+            "directional_traffic": {
+                "inbound_bytes": None,
+                "outbound_bytes": None,
+                "available": False,
+                "reason": "Flow records do not currently identify network direction."
+            }
+        }
+    finally:
+        conn.close()

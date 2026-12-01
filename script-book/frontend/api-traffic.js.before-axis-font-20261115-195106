@@ -1,0 +1,372 @@
+(() => {
+  const { RENDER } = ARCH_APP;
+
+  const state = {
+    range: '24h'
+  };
+
+  const traffic = {
+    kpis: {
+      total: '1.84 TB',
+      inbound: '1.12 TB',
+      outbound: '720 GB',
+      flows: '248,391'
+    },
+
+    protocols: [
+      { name: 'TCP', percent: 64, volume: '1.18 TB', color: '#4fc3d9' },
+      { name: 'UDP', percent: 27, volume: '497 GB', color: '#3fb98a' },
+      { name: 'ICMP', percent: 6, volume: '110 GB', color: '#e8a33d' },
+      { name: 'Other', percent: 3, volume: '55 GB', color: '#a78bfa' }
+    ],
+
+    talkers: [
+      { ip: '192.168.12.10', name: 'CH-RCR-SW', site: 'CAPTAINHOOKS', bytes: '284.6 GB', flows: '38,412' },
+      { ip: '192.168.12.21', name: 'CH-SERVER-01', site: 'CAPTAINHOOKS', bytes: '192.3 GB', flows: '29,104' },
+      { ip: '192.168.20.15', name: 'SB-CORE-01', site: 'SWITCHBACK', bytes: '156.8 GB', flows: '21,870' },
+      { ip: '192.168.30.12', name: 'SG-APP-01', site: 'SAGE', bytes: '98.4 GB', flows: '16,205' },
+      { ip: '192.168.40.25', name: 'NG-USER-25', site: 'NEWGAS', bytes: '76.2 GB', flows: '12,641' }
+    ],
+
+    destinations: [
+      { ip: '198.51.100.20', name: 'External HTTPS', bytes: '342.8 GB', flows: '42,810' },
+      { ip: '203.0.113.15', name: 'External CDN', bytes: '216.4 GB', flows: '31,209' },
+      { ip: '192.168.12.1', name: 'CH Default Gateway', bytes: '184.2 GB', flows: '27,410' },
+      { ip: '192.168.20.50', name: 'SB Application Server', bytes: '112.7 GB', flows: '18,305' },
+      { ip: '192.168.30.1', name: 'SAGE Gateway', bytes: '84.1 GB', flows: '13,608' }
+    ],
+
+    applications: [
+      { app: 'HTTPS', protocol: 'TCP', port: 443, bytes: '684.2 GB', percent: '37.2%' },
+      { app: 'HTTP', protocol: 'TCP', port: 80, bytes: '284.1 GB', percent: '15.4%' },
+      { app: 'DNS', protocol: 'UDP', port: 53, bytes: '176.8 GB', percent: '9.6%' },
+      { app: 'SSH', protocol: 'TCP', port: 22, bytes: '98.4 GB', percent: '5.3%' },
+      { app: 'Other ports', protocol: 'Mixed', port: '—', bytes: '596.5 GB', percent: '32.5%' }
+    ],
+
+    leaders: [
+      { source: '192.168.12.10', destination: '198.51.100.20', service: 'HTTPS / TCP 443', bytes: '142.8 GB' },
+      { source: '192.168.12.21', destination: '203.0.113.15', service: 'HTTPS / TCP 443', bytes: '98.2 GB' },
+      { source: '192.168.20.15', destination: '192.168.12.1', service: 'HTTP / TCP 80', bytes: '76.4 GB' },
+      { source: '192.168.30.12', destination: '198.51.100.20', service: 'DNS / UDP 53', bytes: '54.1 GB' },
+      { source: '192.168.40.25', destination: '203.0.113.15', service: 'HTTPS / TCP 443', bytes: '42.7 GB' }
+    ],
+
+    flows: [
+      { time: '19:42:18', src: '192.168.12.10', sport: 52144, dst: '198.51.100.20', dport: 443, proto: 'TCP', packets: '18,420', bytes: '24.8 MB' },
+      { time: '19:41:52', src: '192.168.12.21', sport: 53012, dst: '203.0.113.15', dport: 443, proto: 'TCP', packets: '12,810', bytes: '18.2 MB' },
+      { time: '19:41:30', src: '192.168.20.15', sport: 53, dst: '192.168.12.10', dport: 52144, proto: 'UDP', packets: '420', bytes: '286 KB' },
+      { time: '19:40:48', src: '192.168.30.12', sport: 22, dst: '192.168.30.50', dport: 49820, proto: 'TCP', packets: '2,104', bytes: '3.8 MB' },
+      { time: '19:39:15', src: '192.168.40.25', sport: 60120, dst: '198.51.100.20', dport: 443, proto: 'TCP', packets: '8,610', bytes: '11.4 MB' },
+      { time: '19:38:42', src: '192.168.12.10', sport: 54120, dst: '192.168.12.1', dport: 53, proto: 'UDP', packets: '18', bytes: '12 KB' }
+    ]
+  };
+
+  const ranges = {
+    '1h':  { inbound: [18, 26, 22, 35, 29, 42, 38, 51, 46, 60, 55, 68], outbound: [12, 18, 16, 24, 20, 31, 27, 36, 33, 42, 39, 48] },
+    '6h':  { inbound: [22, 28, 25, 40, 35, 46, 42, 58, 52, 66, 61, 74], outbound: [14, 20, 18, 29, 25, 35, 31, 42, 38, 49, 45, 56] },
+    '24h': { inbound: [20, 30, 24, 38, 32, 48, 41, 57, 50, 70, 62, 82], outbound: [12, 19, 17, 27, 23, 34, 30, 40, 36, 49, 43, 58] },
+    '7d':  { inbound: [35, 29, 42, 38, 55, 48, 62, 57, 70, 64, 78, 86], outbound: [22, 19, 28, 25, 37, 32, 43, 40, 51, 46, 58, 65] }
+  };
+
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+
+  function trendChart() {
+    const series = ranges[state.range];
+    const width = 760;
+    const height = 170;
+    const left = 42;
+    const right = 12;
+    const top = 12;
+    const bottom = 24;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const max = 100;
+
+    const points = values => values.map((value, index) => {
+      const x = left + index * (plotWidth / (values.length - 1));
+      const y = top + plotHeight - (value / max) * plotHeight;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+
+    const grid = [0, 25, 50, 75, 100].map(value => {
+      const y = top + plotHeight - (value / max) * plotHeight;
+      return `
+        <line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" class="traffic-grid"/>
+        <text x="${left - 9}" y="${y + 4}" text-anchor="end" class="traffic-axis">${value}</text>`;
+    }).join('');
+
+    const labels = ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'];
+    const xLabels = labels.map((label, index) => {
+      const x = left + index * (plotWidth / (labels.length - 1));
+      return `<text x="${x}" y="${height - 7}" text-anchor="middle" class="traffic-axis">${label}</text>`;
+    }).join('');
+
+    return `
+      <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Sample inbound and outbound traffic trend">
+        ${grid}
+        ${xLabels}
+        <polyline points="${points(series.inbound)}" class="traffic-line-in"/>
+        <polyline points="${points(series.outbound)}" class="traffic-line-out"/>
+      </svg>`;
+  }
+
+  function protocolPie() {
+    let angle = -90;
+
+    const slices = traffic.protocols.map(item => {
+      const start = angle;
+      const end = angle + (item.percent / 100) * 360;
+      angle = end;
+
+      const rad = value => value * Math.PI / 180;
+      const x1 = 100 + 82 * Math.cos(rad(start));
+      const y1 = 100 + 82 * Math.sin(rad(start));
+      const x2 = 100 + 82 * Math.cos(rad(end));
+      const y2 = 100 + 82 * Math.sin(rad(end));
+      const largeArc = item.percent > 50 ? 1 : 0;
+
+      return `<path d="M 100 100 L ${x1} ${y1} A 82 82 0 ${largeArc} 1 ${x2} ${y2} Z"
+        fill="${item.color}" stroke="var(--panel)" stroke-width="2"/>`;
+    }).join('');
+
+    return `<svg viewBox="0 0 200 200" role="img" aria-label="Sample protocol distribution pie chart">${slices}</svg>`;
+  }
+
+  function tableRows(items, columns) {
+    return items.map(item => `<tr>${columns.map(column =>
+      `<td>${column.render ? column.render(item) : esc(item[column.key])}</td>`
+    ).join('')}</tr>`).join('');
+  }
+
+  function render() {
+    const view = document.getElementById('view-traffic');
+    if (!view) return;
+
+    view.innerHTML = `
+      <style>
+        .traffic-demo-banner {
+          display:flex; align-items:center; gap:10px; padding:11px 14px;
+          margin-bottom:16px; border:1px solid var(--warn);
+          border-radius:9px; background:var(--panel-2); color:var(--ink-2);
+          font-size:12px;
+        }
+        .traffic-demo-dot { width:8px; height:8px; border-radius:50%; background:var(--warn); flex:none; }
+        .traffic-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+        .traffic-kpi { min-width:0; padding:20px; }
+        .traffic-kpi .traffic-kpi-label { color:var(--ink-2); font-size:12px; margin-bottom:9px; }
+        .traffic-kpi .traffic-kpi-value { font-size:25px; font-weight:700; color:var(--ink); }
+        .traffic-kpi .traffic-kpi-note { color:var(--ink-3); font-size:11px; margin-top:7px; }
+        .traffic-grid-2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin-bottom:18px; }
+        .traffic-chart { width:100%; display:block; }
+        .traffic-grid { stroke:var(--line-soft); stroke-width:1; stroke-dasharray:3 4; }
+        .traffic-axis { fill:var(--ink-3); font-size:10px; }
+        .traffic-line-in,.traffic-line-out { fill:none; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+        .traffic-line-in { stroke:var(--accent); }
+        .traffic-line-out { stroke:var(--up); }
+        .traffic-legend { display:flex; flex-wrap:wrap; gap:16px; margin:8px 0 0 40px; font-size:11px; color:var(--ink-2); }
+        .traffic-legend span { display:flex; align-items:center; gap:6px; }
+        .traffic-legend i { width:9px; height:9px; border-radius:50%; display:inline-block; }
+        .traffic-range { display:flex; gap:5px; }
+        .traffic-range button { border:1px solid var(--line); background:var(--panel-2); color:var(--ink-2); border-radius:6px; padding:5px 9px; cursor:pointer; font-size:11px; }
+        .traffic-range button.active { background:var(--accent); color:#071820; border-color:var(--accent); }
+        .traffic-protocol-layout { display:flex; align-items:center; justify-content:space-around; gap:12px; min-height:210px; }
+        .traffic-pie { width:min(190px,48%); flex:none; }
+        .traffic-protocol-list { flex:1; min-width:0; }
+        .traffic-protocol-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--line-soft); font-size:12px; }
+        .traffic-protocol-name { display:flex; align-items:center; gap:7px; color:var(--ink); }
+        .traffic-protocol-name i { width:9px; height:9px; border-radius:2px; flex:none; }
+        .traffic-muted { color:var(--ink-3); }
+        .traffic-search { max-width:260px; width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:7px; background:var(--panel-2); color:var(--ink); }
+        .traffic-table-wrap { overflow-x:auto; }
+        .traffic-table-wrap table { width:100%; border-collapse:collapse; white-space:nowrap; }
+        .traffic-table-wrap th,.traffic-table-wrap td { padding:10px 11px; text-align:left; border-bottom:1px solid var(--line-soft); font-size:12px; }
+        .traffic-table-wrap th { color:var(--ink-2); font-weight:600; }
+        .traffic-table-wrap td { color:var(--ink); }
+        .traffic-table-wrap tr:last-child td { border-bottom:0; }
+        .traffic-proto-pill { display:inline-block; padding:3px 7px; border-radius:5px; background:var(--panel-2); border:1px solid var(--line); font-size:10px; }
+        .traffic-section { padding:20px; margin-bottom:18px; }
+        .traffic-section .sectionhead { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+        .traffic-section .sectionhead h3 { margin:0; }
+        .traffic-section > .sectionhead { margin-bottom:16px; }
+        .traffic-section .traffic-chart { padding:8px 6px 4px; }
+        .traffic-section .traffic-chart svg { width:100%; height:190px; display:block; }
+        .traffic-section .traffic-table-wrap { margin-top:4px; }
+        .traffic-section .traffic-table-wrap th { padding:12px 13px; }
+        .traffic-section .traffic-table-wrap td { padding:12px 13px; }
+        .traffic-small-note { color:var(--ink-3); font-size:11px; }
+        @media(max-width:900px) {
+          .traffic-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+          .traffic-grid-2 { grid-template-columns:1fr; }
+        }
+        @media(max-width:520px) {
+          .traffic-section { padding:14px; }
+          .traffic-kpi { padding:14px; }
+          .traffic-kpi .traffic-kpi-value { font-size:20px; }
+          .traffic-protocol-layout { flex-direction:column; }
+          .traffic-pie { width:160px; }
+        }
+      </style>
+
+      <div class="traffic-demo-banner">
+        <span class="traffic-demo-dot"></span>
+        <span><strong>DEMO DATA</strong> — Illustrative sample flow data only. No live exporter or collector data is currently displayed.</span>
+      </div>
+
+      <div class="traffic-kpis">
+        <div class="card traffic-kpi">
+          <div class="traffic-kpi-label">Total Traffic</div>
+          <div class="traffic-kpi-value">${traffic.kpis.total}</div>
+          <div class="traffic-kpi-note">Sample aggregate volume</div>
+        </div>
+        <div class="card traffic-kpi">
+          <div class="traffic-kpi-label">Inbound Traffic</div>
+          <div class="traffic-kpi-value">${traffic.kpis.inbound}</div>
+          <div class="traffic-kpi-note">Sample received volume</div>
+        </div>
+        <div class="card traffic-kpi">
+          <div class="traffic-kpi-label">Outbound Traffic</div>
+          <div class="traffic-kpi-value">${traffic.kpis.outbound}</div>
+          <div class="traffic-kpi-note">Sample transmitted volume</div>
+        </div>
+        <div class="card traffic-kpi">
+          <div class="traffic-kpi-label">Total Flows</div>
+          <div class="traffic-kpi-value">${traffic.kpis.flows}</div>
+          <div class="traffic-kpi-note">Sample flow count</div>
+        </div>
+      </div>
+
+      <div class="card traffic-section">
+        <div class="sectionhead">
+          <h3>Traffic Trends</h3>
+          <div class="traffic-range">
+            ${['1h','6h','24h','7d'].map(range =>
+              `<button type="button" data-traffic-range="${range}" class="${state.range === range ? 'active' : ''}">${range}</button>`
+            ).join('')}
+          </div>
+        </div>
+        <div class="traffic-chart">${trendChart()}</div>
+        <div class="traffic-legend">
+          <span><i style="background:var(--accent)"></i>Inbound</span>
+          <span><i style="background:var(--up)"></i>Outbound</span>
+          <span class="traffic-muted">Illustrative traffic index</span>
+        </div>
+      </div>
+
+      <div class="traffic-grid-2">
+        <div class="card traffic-section">
+          <div class="sectionhead"><h3>Protocol Distribution</h3></div>
+          <div class="traffic-protocol-layout">
+            <div class="traffic-pie">${protocolPie()}</div>
+            <div class="traffic-protocol-list">
+              ${traffic.protocols.map(item => `
+                <div class="traffic-protocol-row">
+                  <span class="traffic-protocol-name"><i style="background:${item.color}"></i>${item.name}</span>
+                  <span>${item.percent}% <span class="traffic-muted">(${item.volume})</span></span>
+                </div>`).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="card traffic-section">
+          <div class="sectionhead">
+            <h3>Top Applications / Ports</h3>
+            <span class="traffic-small-note">Inferred from protocol and port</span>
+          </div>
+          <div class="traffic-table-wrap">
+            <table>
+              <thead><tr><th>Application</th><th>Protocol</th><th>Port</th><th>Volume</th><th>Share</th></tr></thead>
+              <tbody>${tableRows(traffic.applications, [
+                { key:'app' }, { key:'protocol' }, { key:'port' }, { key:'bytes' }, { key:'percent' }
+              ])}</tbody>
+            </table>
+          </div>
+          <div class="traffic-small-note" style="margin-top:10px">Port-based classification is indicative; it does not guarantee application identification.</div>
+        </div>
+      </div>
+
+      <div class="traffic-grid-2">
+        <div class="card traffic-section">
+          <div class="sectionhead"><h3>Top Talkers</h3><span class="traffic-small-note">Highest source traffic</span></div>
+          <div class="traffic-table-wrap">
+            <table>
+              <thead><tr><th>Source IP</th><th>Device / Host</th><th>Site</th><th>Traffic</th><th>Flows</th></tr></thead>
+              <tbody>${tableRows(traffic.talkers, [
+                { key:'ip' }, { key:'name' }, { key:'site' }, { key:'bytes' }, { key:'flows' }
+              ])}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card traffic-section">
+          <div class="sectionhead"><h3>Top Destinations</h3><span class="traffic-small-note">Highest destination traffic</span></div>
+          <div class="traffic-table-wrap">
+            <table>
+              <thead><tr><th>Destination IP</th><th>Description</th><th>Traffic</th><th>Flows</th></tr></thead>
+              <tbody>${tableRows(traffic.destinations, [
+                { key:'ip' }, { key:'name' }, { key:'bytes' }, { key:'flows' }
+              ])}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card traffic-section">
+        <div class="sectionhead"><h3>Traffic Leaders</h3><span class="traffic-small-note">Largest source-to-destination conversations</span></div>
+        <div class="traffic-table-wrap">
+          <table>
+            <thead><tr><th>Source</th><th>Destination</th><th>Service</th><th>Traffic Volume</th></tr></thead>
+            <tbody>${tableRows(traffic.leaders, [
+              { key:'source' }, { key:'destination' }, { key:'service' }, { key:'bytes' }
+            ])}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card traffic-section">
+        <div class="sectionhead">
+          <h3>Flow Records</h3>
+          <input class="traffic-search" id="traffic-flow-search" type="search" placeholder="Search IP, port or protocol..." aria-label="Search flow records">
+        </div>
+        <div class="traffic-table-wrap">
+          <table id="traffic-flow-table">
+            <thead>
+              <tr><th>Time</th><th>Source</th><th>Src Port</th><th>Destination</th><th>Dst Port</th><th>Protocol</th><th>Packets</th><th>Bytes</th></tr>
+            </thead>
+            <tbody>
+              ${tableRows(traffic.flows, [
+                { key:'time' }, { key:'src' }, { key:'sport' }, { key:'dst' }, { key:'dport' },
+                { render:item => `<span class="traffic-proto-pill">${esc(item.proto)}</span>` },
+                { key:'packets' }, { key:'bytes' }
+              ])}
+            </tbody>
+          </table>
+        </div>
+        <div class="traffic-small-note" style="margin-top:10px">Showing ${traffic.flows.length} illustrative records.</div>
+      </div>
+    `;
+
+    view.querySelectorAll('[data-traffic-range]').forEach(button => {
+      button.addEventListener('click', () => {
+        state.range = button.dataset.trafficRange;
+        render();
+      });
+    });
+
+    const search = view.querySelector('#traffic-flow-search');
+    const flowTable = view.querySelector('#traffic-flow-table');
+
+    if (search && flowTable) {
+      search.addEventListener('input', () => {
+        const term = search.value.toLowerCase().trim();
+        flowTable.querySelectorAll('tbody tr').forEach(row => {
+          row.hidden = !row.textContent.toLowerCase().includes(term);
+        });
+      });
+    }
+  }
+
+  RENDER.traffic = render;
+})();
