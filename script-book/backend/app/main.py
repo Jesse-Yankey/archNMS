@@ -5,7 +5,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import backup, compliance, configs, db, demo, devices, latency, traffic
+from . import aiops, backup, compliance, configs, db, demo, devices, latency, traffic
 
 def nightly():
     devices.purge_expired()
@@ -278,6 +278,9 @@ def update_device(
         raise HTTPException(422, str(e))
     except FileExistsError as e:
         raise HTTPException(409, str(e))
+
+    # Immediately verify device reachability using the saved credentials.
+    bg.add_task(devices.poll_device_health, dev["id"])
 
     if dev["driver"] != "snmp_only":
         bg.add_task(backup.backup_device, dev["id"], "Device updated")
@@ -642,5 +645,7 @@ def get_traffic_dashboard(
             "Traffic flow database is unavailable. Check ARCH traffic database connectivity."
         )
 
+
+app.include_router(aiops.router)
 
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[2] / "frontend", html=True), name="ui")

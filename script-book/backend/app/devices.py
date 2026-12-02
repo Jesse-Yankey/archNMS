@@ -620,12 +620,16 @@ def add_device(p: dict, actor: str) -> dict:
 
 
 def update_device(device_id: str, p: dict, actor: str) -> dict:
-    """Update an existing device without replacing its identity or history."""
+    """Update a device while preserving saved credentials unless replaced."""
 
     _check(p)
 
     if p["host"].lower() != device_id.lower():
         raise ValueError("The device hostname cannot be changed during editing.")
+
+    requested_version = p.get("snmp_version") or "2c"
+    if requested_version not in ("2c", "3"):
+        raise ValueError("SNMP version must be either 2c or 3.")
 
     driver = DRIVERS.get(p["driver"], p["driver"])
 
@@ -658,17 +662,46 @@ def update_device(device_id: str, p: dict, actor: str) -> dict:
             ssh["enable"] = p["ssh_enable"]
 
         ssh_user = p.get("ssh_user") or row["ssh_user"]
+        ssh_enc = vault.encrypt_json(ssh) if ssh else row["ssh_enc"]
 
-        ssh_enc = (
-            vault.encrypt_json(ssh)
-            if ssh else row["ssh_enc"]
-        )
+        # Preserve saved SNMP credentials when secret fields are blank.
+        current_version = row["snmp_version"] or "2c"
+        supplied_snmp = _snmp_blob({
+            **p,
+            "snmp_version": requested_version
+        })
+
+        if supplied_snmp:
+            if requested_version == "3":
+                security = supplied_snmp.get("sec", "authPriv")
+
+                if security in ("authNoPriv", "authPriv") and not supplied_snmp.get("key"):
+                    raise ValueError(
+                        "SNMPv3 authentication passphrase is required for the selected security level."
+                    )
+
+                if security == "authPriv" and not supplied_snmp.get("privkey"):
+                    raise ValueError(
+                        "SNMPv3 privacy passphrase is required for authPriv."
+                    )
+
+            snmp_version = requested_version
+            snmp_enc = vault.encrypt_json(supplied_snmp)
+
+        else:
+            if requested_version != current_version:
+                raise ValueError(
+                    "SNMP version changed. Enter the new version's credentials before saving."
+                )
+
+            snmp_version = current_version
+            snmp_enc = row["snmp_enc"]
 
         c.execute(
             """
             UPDATE arch_devices
             SET ip=?, vendor=?, role=?, site=?, poll_interval=?,
-                ssh_user=?, ssh_enc=?
+                ssh_user=?, ssh_enc=?, snmp_version=?, snmp_enc=?
             WHERE id=?
             """,
             (
@@ -679,6 +712,8 @@ def update_device(device_id: str, p: dict, actor: str) -> dict:
                 p["poll_interval"],
                 ssh_user,
                 ssh_enc,
+                snmp_version,
+                snmp_enc,
                 device_id,
             )
         )
@@ -714,7 +749,7 @@ def purge_expired():
 
 
 def test_existing_device_connection(device_id: str, p: dict) -> dict:
-    """Test an existing device using saved credentials when form fields are blank."""
+    """Test supplied credentials, falling back to saved credentials when blank."""
 
     with connect() as c:
         row = c.execute(
@@ -725,25 +760,50 @@ def test_existing_device_connection(device_id: str, p: dict) -> dict:
     if not row:
         raise KeyError(device_id)
 
+    saved_version = row["snmp_version"] or "2c"
+    requested_version = p.get("snmp_version") or saved_version
+
+    if requested_version not in ("2c", "3"):
+        return {
+            "ok": False,
+            "lines": ["SNMP version must be either 2c or 3."],
+            "identity": {}
+        }
+
+    supplied_snmp = _snmp_blob({
+        **p,
+        "snmp_version": requested_version
+    })
+
+    if not supplied_snmp and requested_version != saved_version:
+        return {
+            "ok": False,
+            "lines": [
+                "SNMP version changed. Enter credentials for the selected version before testing."
+            ],
+            "identity": {}
+        }
+
     ssh = vault.decrypt_json(row["ssh_enc"])
-    snmp_credentials = vault.decrypt_json(row["snmp_enc"])
 
     test_data = dict(p)
     test_data["host"] = row["id"]
-    test_data["snmp_version"] = row["snmp_version"] or p["snmp_version"]
+    test_data["snmp_version"] = requested_version
     test_data["ssh_user"] = p.get("ssh_user") or row["ssh_user"] or ""
     test_data["ssh_password"] = p.get("ssh_password") or ssh.get("password", "")
     test_data["ssh_enable"] = p.get("ssh_enable") or ssh.get("enable", "")
 
-    if row["snmp_enc"]:
-        if test_data["snmp_version"] == "3":
+    # Newly entered SNMP credentials take priority over saved credentials.
+    if not supplied_snmp and row["snmp_enc"]:
+        saved_credentials = vault.decrypt_json(row["snmp_enc"])
+
+        if saved_version == "3":
             for key in ("user", "sec", "auth", "priv", "key", "privkey"):
-                test_data[f"snmp_v3_{key}"] = snmp_credentials.get(key, "")
+                test_data[f"snmp_v3_{key}"] = saved_credentials.get(key, "")
         else:
-            test_data["snmp_community"] = snmp_credentials.get("community", "")
+            test_data["snmp_community"] = saved_credentials.get("community", "")
 
     return test_connection(test_data)
-
 
 def test_connection(p: dict) -> dict:
     """

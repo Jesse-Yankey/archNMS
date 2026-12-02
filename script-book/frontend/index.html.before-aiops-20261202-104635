@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ARCH Monitoring Station — network monitoring console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;450;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/main.css">
+
+<link rel="stylesheet" href="/assets/css/timeline.css">
+
+<link rel="stylesheet" href="/assets/css/notifications.css"><link rel="stylesheet" href="/assets/css/alerts.css"></head>
+<body>
+
+<nav class="rail">
+  <div class="brand"><b>ARCH</b><span>Monitoring Station</span></div>
+  <div class="nav" id="nav"></div>
+  <div class="poller">
+    <div class="beat" id="beat" aria-hidden="true"></div>
+    <div class="row"><span>Last poll</span><b id="p-when">42s ago</b></div>
+    <div class="row"><span>Cycle time</span><b>8.4s</b></div>
+    <div class="row"><span>Responding</span><b id="p-ok">7 / 8</b></div>
+  </div>
+</nav>
+
+<main class="main">
+  <header class="topbar">
+    <div>
+      <h1 id="v-title">Overview</h1>
+      <div class="sub" id="v-sub"></div>
+    </div>
+    <label class="search">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M13.5 13.5 17 17"/></svg>
+      <input id="q" type="search" placeholder="Find a device" aria-label="Find a device">
+    </label>
+    <button class="ghost" id="theme" type="button">Light</button>
+  </header>
+
+  <section class="view" id="view-overview">
+    <div class="stats" id="stats"></div>
+    <div class="sectionhead">
+      <h2>Fleet panel</h2>
+      <p>Every port on every device, as it sits in the rack.</p>
+      <div class="right">
+        <span><i class="sw" style="background:var(--up)"></i>Link up</span>
+        <span><i class="sw" style="background:var(--warn)"></i>Errors</span>
+        <span><i class="sw" style="background:var(--down)"></i>Down</span>
+        <span><i class="sw" style="background:var(--idle)"></i>Unused</span>
+      </div>
+    </div>
+    <div class="wall" id="wall"></div>
+  </section>
+  <section class="view" id="view-devices" hidden></section>
+  <section class="view" id="view-interfaces" hidden></section>
+  <section class="view" id="view-device" hidden></section>
+  <section class="view" id="view-topology" hidden>
+    <div class="sectionhead"><div><h2>Live topology</h2><p>Select a location or data center to see its current network topology.</p></div><div class="right"><span class="pill ok">Live LLDP topology</span><span class="note">Sample polling state</span></div></div>
+    <div class="topo-sites" id="topo-sites"></div>
+    <div class="card">
+      <div class="topo-head">
+        <div><h3 id="topo-name">SWITCHBACK</h3><div class="sub" id="topo-sub">Location · 10.10.10.0/24</div></div>
+        <div class="topo-kpis" id="topo-kpis"></div>
+      </div>
+      <div class="topo-layout">
+        <svg class="map" id="map" viewBox="0 0 1100 700" role="img" aria-label="Selected site network topology"></svg>
+        <aside class="topo-side" id="topo-side"></aside>
+      </div>
+      <div class="maplegend">
+        <span><b></b>Network link</span><span><b style="background:var(--warn)"></b>Routed link</span>
+        <span><b style="height:5px"></b>Aggregated/uplink</span><span><b style="background:var(--down)"></b>Down</span>
+        <span>● <span style="color:var(--up)">Online</span></span><span>● <span style="color:var(--warn)">Warning</span></span><span>● <span style="color:var(--down)">Down</span></span>
+      </div>
+    </div>
+  </section>
+  <section class="view" id="view-latency" hidden></section>
+  <section class="view" id="view-checks" hidden></section>
+  <section class="view" id="view-alerts" hidden>
+    <div class="arch-alert-head">
+      <div><div class="eyebrow">NETWORK EVENTS REQUIRING ATTENTION</div><h2>Alerts</h2><p>Correlate symptoms into incidents, understand impact, then investigate and notify.</p></div>
+      <div class="arch-alert-actions"><button class="ghost" id="al-maintenance" type="button">Maintenance windows</button><button class="primary" id="al-rules" type="button">Alert rules</button></div>
+    </div>
+    <div class="arch-alert-kpis" id="al-kpis"></div>
+    <div class="arch-alert-toolbar">
+      <div class="seg" id="al-status-filter"></div>
+      <select class="ctl" id="al-location-filter"><option value="all">All locations</option><option>SWITCHBACK</option><option>CAPTAINHOOKS</option><option>SAGE</option><option>NEWGAS</option><option>ARCH CLOUD</option><option>STORAGE</option></select>
+      <select class="ctl" id="al-severity-filter"><option value="all">All severity</option><option value="crit">Critical</option><option value="major">Major</option><option value="warn">Warning</option><option value="info">Informational</option></select>
+      <select class="ctl" id="al-type-filter"><option value="all">All types</option><option>Availability</option><option>Performance</option><option>Network</option><option>Configuration</option><option>Infrastructure</option><option>Security</option></select>
+      <input class="ctl" id="al-search" type="search" placeholder="Search alerts, devices or locations" aria-label="Search alerts">
+    </div>
+    <div class="arch-alert-layout">
+      <div class="card"><div class="arch-list-title"><h2>Incidents <span class="count" id="al-count"></span></h2><span class="note">Grouped by probable root event</span></div><div id="al-list"></div></div>
+      <aside class="card arch-rule-card"><h2>Alert rules</h2><table><tbody id="rule-rows"></tbody></table><p class="empty">Rules create alerts. Correlation decides which alerts belong to the same incident.</p></aside>
+    </div>
+  </section>
+  <section class="view" id="view-notifications" hidden>
+    <div class="arch-alert-head"><div><div class="eyebrow">NOTIFICATION ENGINE</div><h2>Notifications</h2><p>Decide who gets told, through which channel, and when. Alert qualification remains on the Alerts page.</p></div><div class="arch-status-pill"><span class="arch-status-dot"></span>Engine <strong>Ready</strong></div></div>
+    <section id="notification-policies" class="arch-notification-panel">
+      <div class="arch-notification-grid">
+        <div class="arch-notification-card arch-span-2"><div class="arch-card-title">Default policy · NOC</div><p class="note">Confirmed incidents only. ARCH debounces repeated poll failures before notifying.</p><div class="arch-recipient-row"><div class="arch-recipient-chips" id="arch-email-recipients"><span class="arch-chip">noc@company.com <button type="button">×</button></span><span class="arch-chip">network-admin@company.com <button type="button">×</button></span></div><div class="arch-add-recipient"><input id="arch-recipient-input" type="email" placeholder="Add email address"><button type="button" class="arch-secondary-btn" id="arch-add-recipient-btn">Add</button></div></div></div>
+        <div class="arch-notification-card"><div class="arch-card-title">Trigger conditions</div><label><input type="checkbox" checked> Critical incidents</label><label><input type="checkbox" checked> Device unavailable</label><label><input type="checkbox" checked> Interface failure</label><label><input type="checkbox" checked> BGP / OSPF / LACP failure</label><label><input type="checkbox" checked> Configuration drift</label><label><input type="checkbox" checked> Backup failure</label><label><input type="checkbox"> Warning incidents</label><label><input type="checkbox"> Informational events</label></div>
+        <div class="arch-notification-card"><div class="arch-card-title">Delivery</div><label><input type="radio" name="arch-alert-frequency" checked> Immediately</label><label><input type="radio" name="arch-alert-frequency"> Group for 5 minutes</label><label><input type="radio" name="arch-alert-frequency"> Group for 15 minutes</label><div class="arch-subsection-title">Recovery</div><label><input type="checkbox" checked> Send recovery notification</label><label><input type="checkbox" checked> Include duration and recovery time</label></div>
+        <div class="arch-notification-card arch-span-2"><div class="arch-card-title">Notification Engine</div><div class="arch-engine-grid"><div><div class="arch-engine-item"><span>✉</span><div><strong>Email</strong><small>SMTP / server-side delivery</small></div><span class="arch-enabled">Enabled</span></div><div class="arch-engine-item"><span>◈</span><div><strong>Microsoft Teams</strong><small>Webhook / connector</small></div><span class="arch-planned">Planned</span></div></div><div><div class="arch-engine-item"><span>◉</span><div><strong>Slack</strong><small>Webhook / app integration</small></div><span class="arch-planned">Planned</span></div><div class="arch-engine-item"><span>↗</span><div><strong>Generic Webhook</strong><small>Incident integrations</small></div><span class="arch-planned">Planned</span></div></div></div><div class="arch-engine-note">DEVICE → POLLER → ALERT ENGINE → CORRELATION / DEBOUNCE → NOTIFICATION ENGINE → CHANNEL. Never expose SMTP credentials in this HTML client.</div></div>
+        <div class="arch-notification-card"><div class="arch-card-title">Notification preview</div><div class="arch-preview"><div><strong>Subject:</strong> [ARCH] CRITICAL — JADE-SW6-WH unavailable</div><div><strong>Location:</strong> SWITCHBACK</div><div><strong>Impact:</strong> Access connectivity affected.</div><div><strong>Related:</strong> Poll failures + backup failure correlated into one incident.</div></div><div class="arch-action-row"><button type="button" class="arch-secondary-btn" id="arch-test-email">Send Test Email</button><button type="button" class="arch-primary-btn" id="arch-save-policy">Save Notification Policy</button></div><div id="arch-notification-message" class="arch-notification-message"></div></div>
+        <div class="arch-notification-card"><div class="arch-card-title">Maintenance windows</div><p class="note">Suppress alerts and notifications during approved work without deleting the underlying events.</p><div class="maint-row"><span><b>Core maintenance</b><small>SWITCHBACK · Scheduled · 22:00–23:00</small></span><span class="arch-enabled">Active rule</span></div><div class="maint-row"><span><b>Monthly patching</b><small>ARCH CLOUD · First Sunday · 01:00–03:00</small></span><span class="arch-planned">Planned</span></div><button type="button" class="arch-secondary-btn" id="arch-add-maintenance">Add maintenance window</button></div>
+      </div>
+    </section>
+  </section>
+  <section class="view" id="view-backups" hidden></section>
+  <section class="view" id="view-configs" hidden></section>
+  <section class="view" id="view-drift" hidden></section>
+  <section class="view" id="view-aaa" hidden></section>
+  <section class="view" id="view-finder" hidden></section>
+  <section class="view" id="view-timeline" hidden></section>
+  <section class="view" id="view-compliance" hidden></section>
+  <section class="view" id="view-terminal" hidden></section>
+</main>
+
+<dialog id="dlg-add" aria-labelledby="add-h">
+  <div class="dh"><h2 id="add-h">Add a device</h2><p>ARCH polls it over SNMP and backs up its configuration over SSH.</p></div>
+  <div class="db">
+    <div id="a-edit-note" class="note" hidden style="margin-bottom:14px;padding:10px 12px;background:var(--panel);border-radius:8px;">
+      Editing an existing device. Leave the password and enable-password fields blank to retain the saved credentials. Existing SNMP settings and monitoring history will be preserved.
+    </div>
+    <div class="frow">
+      <div class="field"><label for="a-host">Hostname</label><input class="ctl" id="a-host" type="text" placeholder="OPAL-SW7-ACC" autocomplete="off"></div>
+      <div class="field"><label for="a-ip">IP address</label><input class="ctl mono" id="a-ip" type="text" placeholder="10.99.0.31" autocomplete="off" inputmode="decimal"></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label for="a-drv">Vendor driver</label>
+        <select class="ctl" id="a-drv"><option>Detect automatically</option><option>Cisco IOS / IOS-XE</option><option>Huawei VRP</option><option>PLANET managed switch</option><option>Generic SNMP only</option></select></div>
+      <div class="field"><label for="a-poll">Poll every</label>
+        <select class="ctl" id="a-poll"><option>1 minute</option><option>5 minutes</option><option>15 minutes</option></select></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label for="a-snmp">SNMP version</label>
+        <select class="ctl" id="a-snmp"><option value="2c">v2c</option><option value="3">v3</option></select></div>
+      <div class="field" id="f-comm"><label for="a-comm">Community string</label><input class="ctl" id="a-comm" type="password" autocomplete="off" placeholder="Stored encrypted"></div>
+      <div class="field" id="f-v3" hidden><label for="a-v3">SNMPv3 username</label><input class="ctl" id="a-v3" type="text" autocomplete="off" placeholder="monitoring-user"></div>
+    </div>
+    <div class="frow" id="v3-extra" hidden>
+      <div class="field"><label for="a-v3-sec">Security level</label><select class="ctl" id="a-v3-sec"><option value="authPriv">authPriv</option><option value="authNoPriv">authNoPriv</option><option value="noAuthNoPriv">noAuthNoPriv</option></select></div>
+      <div class="field"><label for="a-v3-auth">Auth protocol</label><select class="ctl" id="a-v3-auth"><option>SHA-256</option><option>SHA-1</option></select></div>
+      <div class="field"><label for="a-v3-priv">Privacy protocol</label><select class="ctl" id="a-v3-priv"><option>AES-256</option><option>AES-128</option></select></div>
+    </div>
+    <div class="frow">
+      <div class="field" id="f-v3-key" hidden><label for="a-v3-key">Auth passphrase</label><input class="ctl" id="a-v3-key" type="password" autocomplete="new-password" placeholder="Stored encrypted"></div>
+      <div class="field" id="f-v3-privkey" hidden><label for="a-v3-privkey">Privacy passphrase</label><input class="ctl" id="a-v3-privkey" type="password" autocomplete="new-password" placeholder="Stored encrypted"></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label for="a-user">Device login (backups and terminal)</label><input class="ctl" id="a-user" type="text" placeholder="Username" autocomplete="off"></div>
+      <div class="field"><label for="a-pass">Password</label><input class="ctl" id="a-pass" type="password" autocomplete="new-password" placeholder="Stored encrypted"></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label for="a-enable">Enable password (optional)</label><input class="ctl" id="a-enable" type="password" autocomplete="new-password" placeholder="Stored encrypted"></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label for="a-role">Role</label>
+        <select class="ctl" id="a-role"><option>Core switch</option><option>Distribution</option><option selected>Access</option><option>Edge router</option><option>WLAN controller</option><option>Firewall</option><option>Other</option></select></div>
+      <div class="field"><label for="a-site">Site</label><input class="ctl" id="a-site" type="text" placeholder="Head Office" autocomplete="off"></div>
+    </div>
+    <div class="result" id="a-result" role="status" hidden></div>
+  </div>
+  <div class="df">
+    <button class="ghost" type="button" id="a-test">Test connection</button>
+    <button class="ghost" type="button" id="a-cancel">Cancel</button>
+    <button class="primary" type="button" id="a-save">Add device</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-rm" aria-labelledby="rm-h">
+  <div class="dh"><h2 id="rm-h">Remove device</h2><p id="rm-p"></p></div>
+  <div class="db">
+    <label class="check"><input type="checkbox" id="rm-hist"><span>Also delete its configuration history and checks. Otherwise they stay for 90 days.</span></label>
+  </div>
+  <div class="df">
+    <button class="ghost" type="button" id="rm-cancel">Keep device</button>
+    <button class="primary" type="button" id="rm-ok" style="background:var(--down);color:#111827">Remove device</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-chk" aria-labelledby="chk-h">
+  <div class="dh"><h2 id="chk-h">Add a service check</h2><p>Checks are Nagios-compatible plugins. Exit code 0 is OK, 1 warning, 2 critical, 3 unknown.</p></div>
+  <div class="db">
+    <div class="frow">
+      <div class="field"><label for="c-host">Device</label><select class="ctl" id="c-host"></select></div>
+      <div class="field"><label for="c-plug">Check</label>
+        <select class="ctl" id="c-plug">
+          <option value="check_icmp|PING">Ping (check_icmp)</option><option value="check_ssh|SSH">SSH port (check_ssh)</option>
+          <option value="check_tcp|TCP port">TCP port (check_tcp)</option><option value="check_http|HTTPS">HTTPS page (check_http)</option>
+          <option value="check_http -C|Certificate expiry">Certificate expiry (check_http -C)</option>
+          <option value="check_snmp|SNMP value">SNMP value (check_snmp)</option><option value="check_dns|DNS">DNS lookup (check_dns)</option></select></div>
+    </div>
+    <div class="frow" id="check-target-row"><div class="field"><label for="c-target">Check target / port / URL / OID / hostname</label><input class="ctl mono" id="c-target" type="text" placeholder="443, https://example, 1.3.6.1.2.1.1.3.0, or DNS name"></div></div>
+    <div class="frow">
+      <div class="field"><label for="c-warn">Warning threshold</label><input class="ctl mono" id="c-warn" type="text" value="100"></div>
+      <div class="field"><label for="c-crit">Critical threshold</label><input class="ctl mono" id="c-crit" type="text" value="500"></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label for="c-int">Check every</label><select class="ctl" id="c-int"><option>1 minute</option><option selected>5 minutes</option><option>15 minutes</option></select></div>
+      <div class="field"><label for="c-ret">Retries before alerting</label><select class="ctl" id="c-ret"><option>1</option><option>2</option><option selected>3</option><option>5</option></select></div>
+    </div>
+  </div>
+  <div class="df">
+    <button class="ghost" type="button" id="c-cancel">Cancel</button>
+    <button class="primary" type="button" id="c-save">Add check</button>
+  </div>
+</dialog>
+
+<script src="/assets/js/app.js"></script>
+<script src="/assets/js/notifications.js"></script><script src="api-core.js"></script>
+<script src="api-devices.js"></script>
+<script src="api-configs.js"></script>
+<script src="api-backups.js"></script>
+<script src="api-interfaces.js"></script>
+<script src="api-latency.js"></script>
+<script src="compliance-ui.js"></script>
+<script src="compliance-trend.js"></script>
+<script src="compliance-exemptions.js"></script>
+<script src="api-compliance.js"></script>
+<script>ARCH.refresh();</script>
+</body>
+</html>

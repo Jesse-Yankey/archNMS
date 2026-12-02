@@ -1,0 +1,356 @@
+from datetime import datetime, timezone
+from fastapi import APIRouter, Query
+
+from . import db
+
+router = APIRouter(prefix="/api/aiops", tags=["AIOps"])
+
+HEALTH_STALE_SECONDS = 15 * 60
+
+
+def _parse_time(value):
+    if not value:
+        return None
+
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _age_seconds(value, now):
+    timestamp = _parse_time(value)
+    if timestamp is None:
+        return None
+
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=timezone.utc)
+
+    return max(0, int((now - timestamp).total_seconds()))
+
+
+def _overview():
+    now = datetime.now(timezone.utc)
+
+    with db.connect() as con:
+        # Registered devices and their most recent health samples.
+        devices = con.execute("""
+            SELECT
+                d.id, d.ip, d.vendor, d.role, d.site, d.enabled,
+                h.collected_at, h.reachable, h.sys_name, h.sys_descr,
+                h.uptime_ticks, h.cpu_percent, h.cpu_5s, h.cpu_30s,
+                h.ports_total, h.ports_up, h.ports_down, h.last_error
+            FROM arch_devices d
+            LEFT JOIN arch_device_health h
+              ON h.id = (
+                  SELECT MAX(h2.id)
+                  FROM arch_device_health h2
+                  WHERE h2.device_id = d.id
+              )
+            WHERE d.removed_at IS NULL
+            ORDER BY d.id
+        """).fetchall()
+
+        device_results = []
+        for row in devices:
+            item = dict(row)
+            age = _age_seconds(item.get("collected_at"), now)
+
+            if not item["enabled"]:
+                status = "disabled"
+            elif item["collected_at"] is None:
+                status = "unknown"
+            elif age is None or age > HEALTH_STALE_SECONDS:
+                status = "stale"
+            elif not item["reachable"]:
+                status = "unreachable"
+            else:
+                status = "online"
+
+            item["status"] = status
+            item["health_age_seconds"] = age
+
+            cpu = item.get("cpu_percent")
+            if status == "online" and cpu is not None:
+                if cpu >= 95:
+                    item["cpu_status"] = "critical"
+                elif cpu >= 80:
+                    item["cpu_status"] = "warning"
+                else:
+                    item["cpu_status"] = "normal"
+            else:
+                item["cpu_status"] = "unknown"
+
+            device_results.append(item)
+
+        # Recent events. Severity values are preserved from ARCH.
+        events = [
+            dict(row) for row in con.execute("""
+                SELECT id, ts, category, level, text
+                FROM arch_events
+                ORDER BY id DESC
+                LIMIT 20
+            """).fetchall()
+        ]
+
+        # Current interface operational state.
+        interface_rows = con.execute("""
+            SELECT
+                device_id,
+                COUNT(*) AS total,
+                SUM(CASE
+                    WHEN admin_status = 1 AND oper_status = 1
+                    THEN 1 ELSE 0 END) AS up_count,
+                SUM(CASE
+                    WHEN admin_status = 1 AND oper_status = 2
+                    THEN 1 ELSE 0 END) AS down_count,
+                SUM(CASE
+                    WHEN admin_status = 2
+                    THEN 1 ELSE 0 END) AS administratively_down
+            FROM arch_interfaces
+            GROUP BY device_id
+        """).fetchall()
+
+        interface_summary = {
+            row["device_id"]: dict(row) for row in interface_rows
+        }
+
+        # Compare the two latest samples per interface.
+        # This avoids treating lifetime cumulative errors as new faults.
+        stats_rows = con.execute("""
+            WITH ranked AS (
+                SELECT
+                    s.*,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY s.device_id, s.interface_index
+                        ORDER BY s.id DESC
+                    ) AS sample_rank
+                FROM arch_interface_stats s
+            )
+            SELECT
+                latest.device_id,
+                latest.interface_index,
+                i.name,
+                latest.collected_at,
+                latest.in_errors,
+                latest.out_errors,
+                latest.in_mbps,
+                latest.out_mbps,
+                previous.in_errors AS previous_in_errors,
+                previous.out_errors AS previous_out_errors,
+                previous.collected_at AS previous_collected_at
+            FROM ranked latest
+            LEFT JOIN ranked previous
+              ON previous.device_id = latest.device_id
+             AND previous.interface_index = latest.interface_index
+             AND previous.sample_rank = 2
+            LEFT JOIN arch_interfaces i
+              ON i.device_id = latest.device_id
+             AND i.interface_index = latest.interface_index
+            WHERE latest.sample_rank = 1
+        """).fetchall()
+
+        error_interfaces = []
+        for row in stats_rows:
+            current_in = row["in_errors"] or 0
+            current_out = row["out_errors"] or 0
+            previous_in = row["previous_in_errors"]
+            previous_out = row["previous_out_errors"]
+
+            # No previous sample means there is no reliable delta yet.
+            if previous_in is None or previous_out is None:
+                continue
+
+            # A counter reset is reported separately from a normal increase.
+            reset = (
+                current_in < previous_in or
+                current_out < previous_out
+            )
+
+            if reset:
+                delta_in = current_in
+                delta_out = current_out
+            else:
+                delta_in = current_in - previous_in
+                delta_out = current_out - previous_out
+
+            delta_total = delta_in + delta_out
+
+            if delta_total > 0:
+                error_interfaces.append({
+                    "device_id": row["device_id"],
+                    "interface_index": row["interface_index"],
+                    "name": row["name"],
+                    "collected_at": row["collected_at"],
+                    "previous_collected_at": row["previous_collected_at"],
+                    "in_errors": current_in,
+                    "out_errors": current_out,
+                    "new_in_errors": delta_in,
+                    "new_out_errors": delta_out,
+                    "new_total_errors": delta_total,
+                    "counter_reset": reset,
+                    "in_mbps": row["in_mbps"],
+                    "out_mbps": row["out_mbps"],
+                })
+
+        error_interfaces.sort(
+            key=lambda item: item["new_total_errors"],
+            reverse=True
+        )
+
+        # Latency data availability.
+        latency_count = con.execute("""
+            SELECT COUNT(*) FROM arch_latency_stats
+        """).fetchone()[0]
+
+        # Event severity distribution.
+        severity_rows = con.execute("""
+            SELECT level, COUNT(*) AS total
+            FROM arch_events
+            GROUP BY level
+        """).fetchall()
+
+    severity = {
+        row["level"]: row["total"] for row in severity_rows
+    }
+
+    counts = {
+        "devices": len(device_results),
+        "online": sum(d["status"] == "online" for d in device_results),
+        "unreachable": sum(d["status"] == "unreachable" for d in device_results),
+        "stale": sum(d["status"] == "stale" for d in device_results),
+        "unknown": sum(d["status"] == "unknown" for d in device_results),
+        "disabled": sum(d["status"] == "disabled" for d in device_results),
+        "critical_events": severity.get("crit", 0),
+        "warning_events": severity.get("warn", 0),
+        "interfaces_with_new_errors": len(error_interfaces),
+    }
+
+    return {
+        "generated_at": now.isoformat(),
+        "read_only": True,
+        "health_stale_after_seconds": HEALTH_STALE_SECONDS,
+        "summary": counts,
+        "devices": device_results,
+        "interface_summary": interface_summary,
+        "interfaces_with_new_errors": error_interfaces[:20],
+        "recent_events": events,
+        "event_severity": severity,
+        "latency": {
+            "available": latency_count > 0,
+            "records": latency_count,
+            "message": (
+                "Latency history available."
+                if latency_count else
+                "No latency history is currently recorded."
+            ),
+        },
+        "data_notes": [
+            "Device health is marked stale when its latest sample is older than 15 minutes.",
+            "Interface error increases are calculated from the two latest samples.",
+            "Interface operational-down counts do not automatically indicate faults.",
+            "Event severity totals cover all retained events, not just the latest 24 hours.",
+        ],
+    }
+
+
+@router.get("/overview")
+def get_overview():
+    """Read-only network overview assembled from existing ARCH records."""
+    return _overview()
+
+
+@router.get("/investigate")
+def investigate(q: str = Query(min_length=2, max_length=300)):
+    """Deterministic, evidence-based investigation using current ARCH records."""
+    data = _overview()
+    query = q.strip()
+    lowered = query.lower()
+
+    devices = data["devices"]
+    summary = data["summary"]
+    error_interfaces = data["interfaces_with_new_errors"]
+    events = data["recent_events"]
+
+    evidence = []
+    recommendations = []
+
+    if any(word in lowered for word in ("device", "switch", "offline", "reachable", "health", "problem")):
+        for device in devices:
+            if device["status"] in ("unreachable", "stale", "unknown"):
+                evidence.append({
+                    "type": "device",
+                    "device": device["id"],
+                    "status": device["status"],
+                    "last_health": device["collected_at"],
+                    "last_error": device["last_error"],
+                })
+
+        if not evidence:
+            evidence.append({
+                "type": "device_summary",
+                "message": (
+                    f'{summary["online"]} devices have fresh reachable health '
+                    f'samples out of {summary["devices"]} registered devices.'
+                ),
+            })
+
+        recommendations.append(
+            "Check the device's latest health timestamp before treating missing or old data as an outage."
+        )
+
+    if any(word in lowered for word in ("interface", "error", "crc", "packet", "port")):
+        for item in error_interfaces[:10]:
+            evidence.append({"type": "interface_error_delta", **item})
+
+        if not error_interfaces:
+            evidence.append({
+                "type": "interface_summary",
+                "message": "No positive interface error-counter increases were found between the latest two samples.",
+            })
+
+        recommendations.append(
+            "Inspect the affected interface, cabling, transceiver and connected peer before taking corrective action."
+        )
+
+    if any(word in lowered for word in ("event", "backup", "critical", "warning", "alert")):
+        for event in events:
+            if event["level"] in ("crit", "warn"):
+                evidence.append({"type": "event", **event})
+
+        if not any(item["type"] == "event" for item in evidence):
+            evidence.append({
+                "type": "event_summary",
+                "message": "No critical or warning events were found in the 20 most recent retained events.",
+            })
+
+        recommendations.append(
+            "Review the event timestamp and category; investigate critical backup failures before relying on the affected backup."
+        )
+
+    if not evidence:
+        evidence.append({
+            "type": "network_summary",
+            "summary": summary,
+            "message": "This is a read-only summary of currently stored ARCH monitoring data.",
+        })
+
+    return {
+        "query": query,
+        "generated_at": data["generated_at"],
+        "read_only": True,
+        "answer": (
+            f'ARCH currently has {summary["devices"]} registered devices: '
+            f'{summary["online"]} online, {summary["unreachable"]} unreachable, '
+            f'{summary["stale"]} stale and {summary["unknown"]} with unknown health. '
+            f'{summary["interfaces_with_new_errors"]} interfaces show an increase '
+            f'in error counters between their latest two samples.'
+        ),
+        "evidence": evidence,
+        "recommendations": recommendations,
+        "limitations": [
+            "This initial investigation engine uses deterministic rules, not a language model.",
+            "Only information stored in ARCH is considered.",
+            "No device configuration or state is changed.",
+        ],
+    }

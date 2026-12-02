@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARCH AIOps</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --bg:#0d1620; --panel:#16222e; --panel2:#1c2b3a; --line:#26384c;
+  --ink:#e6eef6; --muted:#8fa7bd; --accent:#4fc3d9; --green:#3fb98a;
+  --warn:#e8a33d; --red:#ef5b5b; --sans:"IBM Plex Sans",sans-serif;
+  --mono:"IBM Plex Mono",monospace;
+}
+:root[data-theme="light"] {
+  color-scheme:light;
+  --bg:#eef1f5; --panel:#fff; --panel2:#f5f7fa; --line:#d5dde6;
+  --ink:#13202d; --muted:#5c7084; --accent:#127f95; --green:#1f9c6c;
+  --warn:#b87611; --red:#cf3b3b;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px var(--sans);min-height:100vh}
+button,input{font:inherit}
+button{cursor:pointer}
+.app{min-height:100vh;display:grid;grid-template-rows:62px 1fr}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:0 22px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;letter-spacing:.08em}
+.brand-mark{width:32px;height:32px;border:1px solid var(--accent);color:var(--accent);display:grid;place-items:center;font:600 13px var(--mono);border-radius:8px}
+.brand small{display:block;color:var(--muted);font:10px var(--mono);letter-spacing:.12em;margin-top:3px}
+.top-actions{display:flex;align-items:center;gap:12px}
+.badge{font:10px var(--mono);letter-spacing:.08em;padding:6px 9px;border:1px solid var(--green);color:var(--green);border-radius:4px}
+.ghost{border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:8px 11px;border-radius:5px}
+.workspace{display:grid;grid-template-columns:240px minmax(500px,1fr) 360px;min-height:0}
+.sidebar,.context{background:var(--panel);padding:18px;border-right:1px solid var(--line)}
+.context{border-right:0;border-left:1px solid var(--line)}
+.section-label{font:10px var(--mono);letter-spacing:.13em;color:var(--muted);text-transform:uppercase;margin:7px 0 13px}
+.new-chat{width:100%;padding:11px;background:var(--accent);color:#06222b;border:0;border-radius:5px;font-weight:700;margin-bottom:22px}
+.nav-link{display:block;width:100%;text-align:left;padding:10px 11px;border:1px solid transparent;background:transparent;color:var(--muted);border-radius:5px;margin:4px 0}
+.nav-link:hover,.nav-link.active{background:var(--panel2);border-color:var(--line);color:var(--ink)}
+.history{margin-top:24px}
+.history-item{font-size:12px;color:var(--muted);padding:9px 7px;border-bottom:1px solid var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.chat-area{display:flex;flex-direction:column;min-width:0;max-height:calc(100vh - 62px)}
+.chat-heading{padding:22px 26px 15px;border-bottom:1px solid var(--line)}
+.chat-heading h1{font-size:21px;margin:0 0 5px}
+.chat-heading p{margin:0;color:var(--muted);font-size:12px}
+.suggestions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.suggestion{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:20px;padding:7px 11px;font-size:11px}
+.messages{padding:22px 26px;overflow:auto;flex:1}
+.welcome{max-width:760px;margin:22px auto 28px}
+.welcome h2{font-size:25px;margin:0 0 8px}
+.welcome p{color:var(--muted);line-height:1.6;margin:0}
+.message{max-width:850px;margin:0 auto 18px;padding:15px 17px;border:1px solid var(--line);background:var(--panel);border-radius:8px;line-height:1.6}
+.message.user{background:var(--panel2);border-color:var(--accent);margin-left:auto;max-width:75%}
+.message .role{font:10px var(--mono);letter-spacing:.1em;color:var(--accent);margin-bottom:7px}
+.message p{margin:5px 0;white-space:pre-wrap}
+.message h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:15px 0 6px}
+.message ul{margin:5px 0;padding-left:20px}
+.message li{margin:4px 0}
+.composer-wrap{padding:15px 26px 20px;border-top:1px solid var(--line);background:var(--panel)}
+.composer{display:flex;gap:9px;max-width:950px;margin:auto}
+.composer input{flex:1;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:13px}
+.send{background:var(--accent);color:#06222b;border:0;border-radius:6px;padding:0 20px;font-weight:700}
+.hint{text-align:center;color:var(--muted);font:10px var(--mono);margin-top:9px}
+.context-card{background:var(--panel2);border:1px solid var(--line);padding:13px;border-radius:6px;margin-bottom:12px}
+.context-card h3{font:10px var(--mono);letter-spacing:.1em;color:var(--muted);margin:0 0 10px;text-transform:uppercase}
+.kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.kpi{background:var(--panel);border:1px solid var(--line);padding:10px;border-radius:5px}
+.kpi strong{display:block;font:600 21px var(--mono)}
+.kpi span{font-size:10px;color:var(--muted)}
+.device-row,.event-row{padding:9px 0;border-top:1px solid var(--line);font-size:11px}
+.device-row:first-of-type,.event-row:first-of-type{border-top:0}
+.row-main{display:flex;justify-content:space-between;gap:8px}
+.sub{font-size:10px;color:var(--muted);margin-top:4px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--green)}
+.dot.warn{background:var(--warn)} .dot.bad{background:var(--red)} .dot.unknown{background:var(--muted)}
+.loading,.muted{color:var(--muted);font-size:11px}
+.error{color:var(--red)}
+@media(max-width:1100px){.workspace{grid-template-columns:190px minmax(300px,1fr)}.context{display:none}}
+@media(max-width:700px){.workspace{display:block}.sidebar{display:none}.chat-area{max-height:none;min-height:calc(100vh - 62px)}.chat-heading,.messages{padding-left:15px;padding-right:15px}.composer-wrap{padding:12px}.badge{display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark">A</div><div>ARCH <span style="color:var(--accent)">AIOPS</span><small>NETWORK INTELLIGENCE</small></div></div>
+    <div class="top-actions"><span class="badge">READ-ONLY MODE</span><button class="ghost" id="themeBtn">Toggle theme</button><a class="ghost" href="/" style="text-decoration:none">← ARCH NMS</a></div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <button class="new-chat" id="newChat">＋ New investigation</button>
+      <div class="section-label">Workspace</div>
+      <button class="nav-link active" id="overviewNav">◫ Network assistant</button>
+      <button class="nav-link" id="refreshNav">↻ Refresh network context</button>
+      <div class="history">
+        <div class="section-label">Recent investigations</div>
+        <div id="historyList" class="muted">No investigations yet.</div>
+      </div>
+      <div style="position:absolute;bottom:18px;font:10px var(--mono);color:var(--muted)">ARCH NMS · AIOPS MODULE</div>
+    </aside>
+
+    <main class="chat-area">
+      <div class="chat-heading">
+        <h1>Network Operations Assistant</h1>
+        <p>Ask questions about your monitored infrastructure. Responses are grounded in data currently stored in ARCH.</p>
+        <div class="suggestions">
+          <button class="suggestion">Summarise current network health</button>
+          <button class="suggestion">Which devices have problems?</button>
+          <button class="suggestion">Show interfaces with new errors</button>
+          <button class="suggestion">Review critical and warning events</button>
+        </div>
+      </div>
+      <section class="messages" id="messages" aria-live="polite">
+        <div class="welcome" id="welcome">
+          <h2>How can I help with your network?</h2>
+          <p>Ask a question or choose a suggested investigation. I will check the latest device health, interface counters and events collected by ARCH. Any missing or stale monitoring data will be identified.</p>
+        </div>
+      </section>
+      <div class="composer-wrap">
+        <form class="composer" id="askForm">
+          <input id="question" maxlength="300" minlength="2" placeholder="Ask about devices, interfaces, events or network health…" autocomplete="off" required>
+          <button class="send" type="submit">Investigate →</button>
+        </form>
+        <div class="hint">READ-ONLY · NO DEVICE CONFIGURATION CHANGES · VERIFY RECOMMENDATIONS BEFORE ACTION</div>
+      </div>
+    </main>
+
+    <aside class="context">
+      <div class="section-label">Live network context</div>
+      <div class="context-card">
+        <h3>Device health</h3>
+        <div class="kpi-grid">
+          <div class="kpi"><strong id="kDevices">—</strong><span>REGISTERED</span></div>
+          <div class="kpi"><strong id="kOnline">—</strong><span>ONLINE</span></div>
+          <div class="kpi"><strong id="kUnhealthy">—</strong><span>UNREACHABLE</span></div>
+          <div class="kpi"><strong id="kErrors">—</strong><span>NEW ERROR DELTAS</span></div>
+        </div>
+      </div>
+      <div class="context-card">
+        <h3>Monitored devices</h3>
+        <div id="deviceList" class="loading">Loading device data…</div>
+      </div>
+      <div class="context-card">
+        <h3>Recent events</h3>
+        <div id="eventList" class="loading">Loading events…</div>
+      </div>
+      <div class="context-card">
+        <h3>Data status</h3>
+        <div id="dataStatus" class="muted">Waiting for ARCH API…</div>
+        <div class="sub" id="lastUpdated"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const api = path => fetch(path, {headers:{Accept:"application/json"}}).then(r => {
+    if (!r.ok) throw new Error(`ARCH API returned HTTP ${r.status}`);
+    return r.json();
+  });
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  let history = [];
+  let overview = null;
+
+  function statusClass(status) {
+    if (["online","healthy","up"].includes(String(status).toLowerCase())) return "";
+    if (["stale","warning"].includes(String(status).toLowerCase())) return "warn";
+    if (["unreachable","critical","down"].includes(String(status).toLowerCase())) return "bad";
+    return "unknown";
+  }
+  function fmtTime(value) {
+    if (!value) return "Time unavailable";
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? value : d.toLocaleString();
+  }
+  function renderOverview(data) {
+    overview = data;
+    const s = data.summary || {};
+    $("kDevices").textContent = s.devices ?? "—";
+    $("kOnline").textContent = s.online ?? "—";
+    $("kUnhealthy").textContent = (s.unreachable ?? 0) + (s.stale ?? 0);
+    $("kErrors").textContent = s.interfaces_with_new_errors ?? "—";
+
+    const devices = data.devices || [];
+    $("deviceList").innerHTML = devices.length ? devices.map(d => `
+      <div class="device-row">
+        <div class="row-main"><span><i class="dot ${statusClass(d.status)}"></i>${esc(d.name || d.hostname || d.device_name || d.ip || "Device")}</span><b>${esc(d.status || "unknown")}</b></div>
+        <div class="sub">${esc(d.ip || d.ip_address || "")}${d.cpu_percent != null ? " · CPU " + esc(d.cpu_percent) + "%" : ""}</div>
+      </div>`).join("") : '<div class="muted">No device health records available.</div>';
+
+    const events = data.recent_events || [];
+    $("eventList").innerHTML = events.length ? events.slice(0,7).map(e => `
+      <div class="event-row">
+        <div class="row-main"><span><i class="dot ${e.level === "crit" ? "bad" : e.level === "warn" ? "warn" : ""}"></i>${esc(e.category || "Event")}</span><b>${esc(e.level || "info").toUpperCase()}</b></div>
+        <div class="sub">${esc(e.text || "")}</div><div class="sub">${esc(fmtTime(e.ts))}</div>
+      </div>`).join("") : '<div class="muted">No recent events returned.</div>';
+
+    $("dataStatus").textContent = `API connected · ${data.read_only ? "read-only data" : "status unavailable"}`;
+    $("lastUpdated").textContent = "Updated " + fmtTime(data.generated_at);
+  }
+  async function refreshOverview() {
+    $("dataStatus").textContent = "Refreshing ARCH data…";
+    try {
+      const data = await api("/api/aiops/overview");
+      renderOverview(data);
+    } catch (err) {
+      $("dataStatus").innerHTML = `<span class="error">${esc(err.message)}</span>`;
+      $("deviceList").textContent = "Device context unavailable.";
+      $("eventList").textContent = "Event context unavailable.";
+    }
+  }
+  function addMessage(role, html) {
+    $("welcome")?.remove();
+    const el = document.createElement("article");
+    el.className = "message " + role;
+    el.innerHTML = `<div class="role">${role === "user" ? "YOU" : "ARCH AIOPS"}</div>${html}`;
+    $("messages").appendChild(el);
+    $("messages").scrollTop = $("messages").scrollHeight;
+    return el;
+  }
+  function renderInvestigation(result) {
+    const evidence = (result.evidence || []).map(item => {
+      const detail = item.message || item.text || item.name || item.device_name || item.summary || JSON.stringify(item);
+      return `<li>${esc(detail)}</li>`;
+    }).join("");
+
+    const recommendations = (result.recommendations || []).map(x =>
+      `<li>${esc(x)}</li>`
+    ).join("");
+
+    const limitations = (result.limitations || []).map(x =>
+      `<li>${esc(x)}</li>`
+    ).join("");
+
+    const scope = result.scope || {};
+    const filters = scope.event_filters || {};
+
+    const activeFilters = Object.entries(filters)
+      .filter(([key, value]) => value === true)
+      .map(([key]) => key.replace(/_only$/, "").replace(/_/g, " "));
+
+    const scopeDetails = [
+      `Device: ${scope.device || "All devices"}`,
+      `Time window: ${scope.time_window || "Latest retained records"}`,
+      `Event filters: ${activeFilters.length ? activeFilters.join(", ") : "None"}`
+    ];
+
+    return `<p>${esc(result.answer || "Investigation completed, but no summary was returned.")}</p>
+
+      <h3>Evidence from ARCH</h3>
+      <ul>${evidence || "<li>No additional evidence returned.</li>"}</ul>
+
+      <h3>Recommended checks</h3>
+      <ul>${recommendations || "<li>No additional checks recommended based on the available evidence.</li>"}</ul>
+
+      <h3>Investigation scope</h3>
+      <ul>${scopeDetails.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+
+      <h3>Limitations</h3>
+      <ul>${limitations || "<li>See ARCH monitoring data for source details.</li>"}</ul>
+
+      <div class="sub">Generated ${esc(fmtTime(result.generated_at))} · Read-only investigation</div>`;
+  }
+  function updateHistory(question) {
+    history.unshift(question);
+    history = history.slice(0,8);
+    $("historyList").innerHTML = history.map((q,i) => `<div class="history-item" data-index="${i}">${esc(q)}</div>`).join("");
+  }
+  async function investigate(question) {
+    const q = question.trim();
+    if (q.length < 2) return;
+    addMessage("user", `<p>${esc(q)}</p>`);
+    updateHistory(q);
+    $("question").value = "";
+    const pending = addMessage("assistant", '<p class="loading">Checking ARCH monitoring data…</p>');
+    try {
+      const result = await api("/api/aiops/investigate?q=" + encodeURIComponent(q));
+      pending.innerHTML = `<div class="role">ARCH AIOPS</div>${renderInvestigation(result)}`;
+      $("messages").scrollTop = $("messages").scrollHeight;
+    } catch (err) {
+      pending.innerHTML = `<div class="role">ARCH AIOPS</div><p class="error">Investigation failed: ${esc(err.message)}</p><p class="muted">Check that the ARCH API is running and the AIOps endpoint is available.</p>`;
+    }
+  }
+  $("askForm").addEventListener("submit", e => {
+    e.preventDefault();
+    investigate($("question").value);
+  });
+  document.querySelectorAll(".suggestion").forEach(btn => btn.addEventListener("click", () => investigate(btn.textContent)));
+  $("refreshNav").addEventListener("click", refreshOverview);
+  $("overviewNav").addEventListener("click", refreshOverview);
+  $("newChat").addEventListener("click", () => {
+    $("messages").innerHTML = `<div class="welcome" id="welcome"><h2>New investigation</h2><p>Ask a question about your network using current ARCH monitoring data.</p></div>`;
+    $("question").focus();
+  });
+  $("historyList").addEventListener("click", e => {
+    const item = e.target.closest("[data-index]");
+    if (item) investigate(history[Number(item.dataset.index)]);
+  });
+  const savedTheme = localStorage.getItem("arch-portal-theme") || "light";
+  document.documentElement.dataset.theme = savedTheme;
+  $("themeBtn").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("arch-portal-theme", next);
+  });
+  refreshOverview();
+  setInterval(refreshOverview, 30000);
+})();
+</script>
+</body>
+</html>
